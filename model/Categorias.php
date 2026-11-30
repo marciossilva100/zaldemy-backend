@@ -106,7 +106,13 @@ class Categorias
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-     public static function addFrases(PDO $pdo,$user_id, array $frases,$categoria_id, bool $geradaIaDiaria = false): array
+     // $categoriaIdPublica marca as frases como copiadas em massa de uma
+    // categoria compartilhada de outro usuário (id da categoria pública
+    // original), usado só pelo fluxo "adicionar_compartilhado" - ver
+    // Frases::contarFrasesCriadasHoje, que exclui essas frases do limite
+    // diário de criação (mesmo motivo do tipo=3 em CategoriaIA: importar uma
+    // categoria pronta não é "criar frases" manualmente).
+    public static function addFrases(PDO $pdo,$user_id, array $frases,$categoria_id, bool $geradaIaDiaria = false, $categoriaIdPublica = null): array
     {
         date_default_timezone_set('America/Sao_Paulo');
 
@@ -152,8 +158,8 @@ class Categorias
 
             // insert frase
             $sql = "INSERT INTO frases
-            (usuario_id, texto_nativo, texto_traduzido, idioma_nativo, idioma_aprendendo, categoria_id, id_treino, status_id, gerada_ia_diaria)
-            VALUES (:user_id, :texto_nativo, :texto_traduzido, :idioma_nativo, :idioma_aprendendo, :categoria_id, 1, 1, :gerada_ia_diaria)";
+            (usuario_id, texto_nativo, texto_traduzido, idioma_nativo, idioma_aprendendo, categoria_id, id_treino, status_id, gerada_ia_diaria, categoria_id_publica)
+            VALUES (:user_id, :texto_nativo, :texto_traduzido, :idioma_nativo, :idioma_aprendendo, :categoria_id, 1, 1, :gerada_ia_diaria, :categoria_id_publica)";
 
             $stmt = $pdo->prepare($sql);
             $stmt->bindValue(':user_id', $user_id, PDO::PARAM_INT);
@@ -163,6 +169,7 @@ class Categorias
             $stmt->bindValue(':idioma_aprendendo', $frase['idioma_aprendendo'], PDO::PARAM_INT);
             $stmt->bindValue(':categoria_id', $categoria_id, PDO::PARAM_INT);
             $stmt->bindValue(':gerada_ia_diaria', $geradaIaDiaria ? 1 : 0, PDO::PARAM_INT);
+            $stmt->bindValue(':categoria_id_publica', $categoriaIdPublica, $categoriaIdPublica === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             $stmt->execute();
 
             $id_frase = (int) $pdo->lastInsertId();

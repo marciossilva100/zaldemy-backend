@@ -35,6 +35,12 @@ class Frases
     // exclusão, quem escolhe 2+ interesses no cadastro já chega na tela de
     // Frases com o limite diário estourado, sem ter criado nada sozinho.
     // Mesma exclusão já usada em Categorias::contarCategoriasAtivas.
+    // Também exclui frases com categoria_id_publica preenchido - são as
+    // copiadas em massa ao adicionar uma categoria compartilhada de outro
+    // usuário (ver controller/categorias.php, action=adicionar_compartilhado
+    // e Categorias::addFrases) - mesmo motivo do tipo=3: importar não é
+    // "criar" manualmente, e sem essa exclusão quem adiciona uma categoria
+    // compartilhada grande já chega com o limite diário estourado.
     public static function contarFrasesCriadasHoje(PDO $pdo, int $user_id): int
     {
         $sql = "SELECT COUNT(*) as total
@@ -43,7 +49,8 @@ class Frases
                 WHERE f.usuario_id = :user_id
                   AND f.status_id > 0
                   AND DATE(f.data_criacao) = CURDATE()
-                  AND (c.tipo IS NULL OR c.tipo <> 3)";
+                  AND (c.tipo IS NULL OR c.tipo <> 3)
+                  AND f.categoria_id_publica IS NULL";
 
         $stmt = $pdo->prepare($sql);
         $stmt->bindValue(':user_id', $user_id, PDO::PARAM_INT);

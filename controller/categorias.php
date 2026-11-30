@@ -243,7 +243,7 @@ try {
         $categoria_id_usuario = Categorias::cadastrarCategoria($pdo,$categoria,$user_id,$categoria_id);
 
         $frases = Categorias::getAllFrases($pdo,$categoria_id);
-        $response = Categorias::addFrases($pdo,$user_id, $frases,$categoria_id_usuario['id']);
+        $response = Categorias::addFrases($pdo,$user_id, $frases,$categoria_id_usuario['id'], false, (int) $categoria_id);
        // print_r($response);
 
 
