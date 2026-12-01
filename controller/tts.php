@@ -114,8 +114,24 @@ function registrarUsoAudioIa(PDO $pdo, int $userId): void
 //
 // Em ambos os casos, o uso continua sendo registrado normalmente (ver
 // reservarUsoAudioIa) - só não BLOQUEIA.
-const CONTEXTOS_AUDIO_SEM_LIMITE_PREMIUM = ['voz_natural_ia', 'voz_natural_ia_frase_dia'];
-const CONTEXTOS_AUDIO_SEM_LIMITE_QUALQUER_PLANO = ['voz_natural_ia_frase_dia'];
+// 'treino_palavra' (TreinoPalavras.jsx, clique de palavra isolada no banco
+// de palavras) - decisão explícita do usuário: nunca bloqueia, em QUALQUER
+// plano com acesso a voz natural (premium e limitado), já que um clique por
+// palavra gera muito mais chamadas do que tocar a frase inteira. Precisa
+// estar nas DUAS constantes - CONTEXTOS_AUDIO_SEM_LIMITE_QUALQUER_PLANO só é
+// consultada no ramo do plano limitado (ver verificarAcessoAudioIa abaixo),
+// não isenta o premium por si só.
+const CONTEXTOS_AUDIO_SEM_LIMITE_PREMIUM = ['voz_natural_ia', 'voz_natural_ia_frase_dia', 'treino_palavra'];
+const CONTEXTOS_AUDIO_SEM_LIMITE_QUALQUER_PLANO = ['voz_natural_ia_frase_dia', 'treino_palavra'];
+
+// Contextos isentos de BLOQUEIO (acima) continuam tendo o uso REGISTRADO
+// normalmente em audio_ia_uso (ver registrarUsoAudioIa) - só não bloqueiam.
+// 'treino_palavra' precisa também pular o REGISTRO: usoAudioIaHoje/
+// usoAudioIaTotal contam TODAS as linhas da tabela sem filtrar por
+// contexto, então mesmo isento de bloqueio, cada clique de palavra isolada
+// inflaria essa contagem e acabaria estourando a cota de reproduções
+// NORMAIS de frase (sem isenção) mais tarde no mesmo dia/vida.
+const CONTEXTOS_SEM_REGISTRO_AUDIO_IA = ['treino_palavra'];
 
 // Verifica se o plano do usuário pode usar voz natural e, se puder, se ainda
 // está dentro do limite (diário pro premium, vitalício pro limitado).
@@ -176,7 +192,9 @@ function reservarUsoAudioIa(PDO $pdo, int $userId, int $plano, bool $isPreload =
             return $bloqueio;
         }
 
-        registrarUsoAudioIa($pdo, $userId);
+        if (!in_array($contexto, CONTEXTOS_SEM_REGISTRO_AUDIO_IA, true)) {
+            registrarUsoAudioIa($pdo, $userId);
+        }
         return null;
     } finally {
         $stmt = $pdo->prepare("SELECT RELEASE_LOCK(:chave)");
