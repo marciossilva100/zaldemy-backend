@@ -2,11 +2,12 @@
 
 class Configuracoes
 {
-    // Vozes do tts-1-hd (ver api/OpenAiTts.php), com nome amigável exibido
-    // no app (Emma/Sophia/David/Michael). Eram coral/nova/onyx/ash (do
-    // gpt-4o-mini-tts) - trocado pra shimmer/echo porque coral e ash não
-    // existem no tts-1-hd (ver migration_tts_voz_tts1hd.sql, que remapeia
-    // quem já tinha escolhido uma dessas duas).
+    // Reduzido de 4 pra 2 opções na UI (decisão explícita do usuário, junto
+    // da migração pra Google Cloud TTS - ver api/GoogleTts.php) - "nova"
+    // (feminina) e "echo" (masculina). "shimmer"/"onyx" continuam válidos
+    // aqui só pra não quebrar quem ainda tiver um desses dois salvo antes
+    // da migration_voz_tts_binaria.sql rodar em produção; a UI não oferece
+    // mais eles.
     const VOZES_TTS_VALIDAS = ['shimmer', 'nova', 'onyx', 'echo'];
     const VOZ_TTS_PADRAO = 'nova';
 
