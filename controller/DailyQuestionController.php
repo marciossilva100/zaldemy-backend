@@ -424,34 +424,64 @@ class DailyQuestionController
     // $categoriaIds: null = comportamento padrão (sorteia entre as categorias
     // elegíveis, ver balancearPorCategoria). Quando informado (o aluno
     // escolheu categoria(s) à mão), restringe a busca a elas - mas se forem
-    // VÁRIAS, sorteia só 1 delas aqui (1 vez só, antes das duas chamadas
-    // abaixo, pra ficarem consistentes entre si) pra montar o pool dessa
-    // geração específica, nunca misturando frases de categorias diferentes
-    // numa pergunta só. $categoriaIds continua com o conjunto INTEIRO pro
-    // resto do fluxo (resposta ao front, categoria_ids_escolhidos salvo no
-    // banco, comparação de "mudou de categoria") - só o pool de frases desta
-    // chamada usa a categoria sorteada.
+    // VÁRIAS, cada pergunta usa só 1 delas por vez (nunca mistura frases de
+    // categorias diferentes numa pergunta só, pra manter coesão). "qual"
+    // delas usar é sorteado, mas TENTANDO CADA UMA em ordem embaralhada até
+    // achar uma com conteúdo suficiente - antes, sorteava 1 única vez e
+    // desistia (conteúdo_insuficiente) se essa viesse curta, mesmo com outra
+    // categoria escolhida cheia de frases disponível (bug real, user_id=193:
+    // escolheu "Filmes/Séries" com 20 frases elegíveis + "Vídeos/podcasts"
+    // com só 2 - 1 em cada 3 gerações falhava, sempre que o sorteio batia na
+    // segunda; confirmado simulando as 2 categorias reais do usuário contra
+    // backup de produção, zaldemyBKpv2-20261204.sql). $categoriaIds continua
+    // com o conjunto INTEIRO pro resto do fluxo (resposta ao front,
+    // categoria_ids_escolhidos salvo no banco, comparação de "mudou de
+    // categoria") - só o pool de frases desta chamada usa a categoria
+    // efetivamente escolhida.
     private function getUserPhrases($user_id, ?array $categoriaIds = null)
     {
-        $categoriaParaPool = ($categoriaIds !== null && count($categoriaIds) > 1)
-            ? [$categoriaIds[array_rand($categoriaIds)]]
-            : $categoriaIds;
+        if ($categoriaIds === null || count($categoriaIds) <= 1) {
+            $this->categoriaUsadaId = $categoriaIds[0] ?? null;
+            return $this->buscarFrasesComFallback($user_id, $categoriaIds);
+        }
 
-        $this->categoriaUsadaId = ($categoriaParaPool !== null && count($categoriaParaPool) === 1)
-            ? $categoriaParaPool[0]
-            : null;
+        $candidatas = $categoriaIds;
+        shuffle($candidatas);
 
-        $phrases = $this->buscarFrasesPorEstagio($user_id, true, $categoriaParaPool);
+        $ultimoResultado = [];
+        foreach ($candidatas as $categoriaId) {
+            // Zera antes de cada tentativa - sem isso, uma categoria
+            // descartada por conteúdo insuficiente (mas que só tinha
+            // conectivos curtos) deixava essa instrução "vazando" pra
+            // categoria seguinte que efetivamente for usada.
+            $this->conectivosObrigatorios = [];
 
-        // O gate que libera o recurso (DailyQuestionOpenAI::contarFrasesEstudadas)
-        // conta pelo histórico (já alcançou id_treino>=2 alguma vez), mas essa
-        // busca usa o estágio ATUAL da frase - se as frases regrediram todas
-        // de volta pro estágio 1 depois de já terem liberado o recurso, essa
-        // busca podia vir vazia mesmo com o gate liberado. Cai pra buscar sem
-        // esse filtro (mantendo a priorização por estágio) em vez de bloquear
-        // a geração por falta de frases que na verdade existem.
+            $ultimoResultado = $this->buscarFrasesComFallback($user_id, [$categoriaId]);
+            if (count($ultimoResultado) >= 3) {
+                $this->categoriaUsadaId = $categoriaId;
+                return $ultimoResultado;
+            }
+        }
+
+        // Nenhuma categoria escolhida tinha conteúdo suficiente sozinha -
+        // conteúdo insuficiente de verdade dessa vez, não só azar no sorteio.
+        $this->categoriaUsadaId = end($candidatas) ?: null;
+        return $ultimoResultado;
+    }
+
+    // O gate que libera o recurso (DailyQuestionOpenAI::contarFrasesEstudadas)
+    // conta pelo histórico (já alcançou id_treino>=2 alguma vez), mas essa
+    // busca usa o estágio ATUAL da frase - se as frases regrediram todas
+    // de volta pro estágio 1 depois de já terem liberado o recurso, essa
+    // busca podia vir vazia mesmo com o gate liberado. Cai pra buscar sem
+    // esse filtro (mantendo a priorização por estágio) em vez de bloquear
+    // a geração por falta de frases que na verdade existem.
+    private function buscarFrasesComFallback($user_id, ?array $categoriaIds): array
+    {
+        $phrases = $this->buscarFrasesPorEstagio($user_id, true, $categoriaIds);
+
         if (count($phrases) < 3) {
-            $phrases = $this->buscarFrasesPorEstagio($user_id, false, $categoriaParaPool);
+            $phrases = $this->buscarFrasesPorEstagio($user_id, false, $categoriaIds);
         }
 
         return $phrases;

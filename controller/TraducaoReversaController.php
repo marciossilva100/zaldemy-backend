@@ -420,21 +420,49 @@ class TraducaoReversaController
     // $categoriaIds: null = comportamento padrão (sorteia entre as categorias
     // elegíveis, ver balancearPorCategoria). Quando informado (o aluno
     // escolheu categoria(s) à mão), restringe a busca a elas - mas se forem
-    // VÁRIAS, sorteia só 1 delas aqui pra montar o pool desta geração
-    // específica, nunca misturando frases de categorias diferentes num
-    // texto só. $categoriaIds continua com o conjunto INTEIRO pro resto do
-    // fluxo (resposta ao front, categoria_ids_escolhidos salvo no banco,
-    // comparação de "mudou de categoria") - só o pool de frases desta
-    // chamada usa a categoria sorteada.
+    // VÁRIAS, cada texto usa só 1 delas por vez (nunca mistura frases de
+    // categorias diferentes num texto só). "qual" delas usar é sorteado,
+    // mas TENTANDO CADA UMA em ordem embaralhada até achar uma com conteúdo
+    // suficiente - antes, sorteava 1 única vez e desistia
+    // (conteúdo_insuficiente) se essa viesse curta, mesmo com outra
+    // categoria escolhida cheia de frases disponível (mesmo bug real de
+    // DailyQuestionController::getUserPhrases, user_id=193 - ver comentário
+    // lá, confirmado simulando contra backup de produção
+    // zaldemyBKpv2-20261204.sql). $categoriaIds continua com o conjunto
+    // INTEIRO pro resto do fluxo (resposta ao front, categoria_ids_escolhidos
+    // salvo no banco, comparação de "mudou de categoria") - só o pool de
+    // frases desta chamada usa a categoria efetivamente escolhida.
     private function getUserPhrases($user_id, ?array $categoriaIds = null)
     {
         $categoriaIds = !empty($categoriaIds) ? array_slice(array_map('intval', $categoriaIds), 0, self::MAX_CATEGORIAS_ESCOLHA_MANUAL) : null;
-        $categoriaParaPool = ($categoriaIds !== null && count($categoriaIds) > 1)
-            ? [$categoriaIds[array_rand($categoriaIds)]]
-            : $categoriaIds;
-        $this->categoriaUsadaId = ($categoriaParaPool !== null && count($categoriaParaPool) === 1)
-            ? $categoriaParaPool[0]
-            : null;
+
+        if ($categoriaIds === null || count($categoriaIds) <= 1) {
+            $this->categoriaUsadaId = $categoriaIds[0] ?? null;
+            return $this->buscarFrasesPorCategoria($user_id, $categoriaIds);
+        }
+
+        $candidatas = $categoriaIds;
+        shuffle($candidatas);
+
+        $ultimoResultado = [];
+        foreach ($candidatas as $categoriaId) {
+            $ultimoResultado = $this->buscarFrasesPorCategoria($user_id, [$categoriaId]);
+            if (count($ultimoResultado) >= 3) {
+                $this->categoriaUsadaId = $categoriaId;
+                return $ultimoResultado;
+            }
+        }
+
+        // Nenhuma categoria escolhida tinha conteúdo suficiente sozinha -
+        // conteúdo insuficiente de verdade dessa vez, não só azar no sorteio.
+        $this->categoriaUsadaId = end($candidatas) ?: null;
+        return $ultimoResultado;
+    }
+
+    // $categoriaParaPool: null = sorteia entre todas as categorias elegíveis
+    // (balancearPorCategoria); 1 categoria = restringe a busca a ela só.
+    private function buscarFrasesPorCategoria($user_id, ?array $categoriaParaPool)
+    {
         $filtroCategoria = $categoriaParaPool !== null
             ? " AND f.categoria_id IN (" . implode(',', $categoriaParaPool) . ")"
             : "";
@@ -479,8 +507,8 @@ class TraducaoReversaController
             $linhas = $semRecentes;
         }
 
-        if ($categoriaIds !== null) {
-            return $this->dividirIgualmenteEntreCategorias($linhas, $categoriaIds);
+        if ($categoriaParaPool !== null) {
+            return $this->dividirIgualmenteEntreCategorias($linhas, $categoriaParaPool);
         }
 
         return $this->balancearPorCategoria($linhas);
