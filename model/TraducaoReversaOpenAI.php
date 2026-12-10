@@ -48,8 +48,10 @@ class TraducaoReversaOpenAI
 
         $ehIniciante = $nivelNome !== null && mb_stripos($nivelNome, 'iniciante') !== false;
 
+        // Reduzido de 100/40 - mesmo motivo de DailyQuestionOpenAI::limiteCaracteresPara
+        // (reportado como "muito grande" pro iniciante de verdade, A1/A2).
         if ($ehIniciante) {
-            return $ehCjk ? 40 : 100;
+            return $ehCjk ? 18 : 55;
         }
 
         // Intermediário tinha o MESMO limite do avançado (220/90) - mesmo
@@ -288,6 +290,7 @@ class TraducaoReversaOpenAI
     public static function obterTexto(PDO $pdo, OpenAiChat $chat, int $user_id, array $phrases, string $idiomaNativoNome, string $idiomaAprendendoNome, ?string $nivelNome = null, ?array $categoriaIds = null, int $plano = 1): array
     {
         $nivelNome = $nivelNome ?? Nivel::nomeParaPrompt(null);
+        $ehIniciante = mb_stripos($nivelNome, 'iniciante') !== false;
         $pendente = self::getPendente($pdo, $user_id);
 
         if ($pendente && !empty($pendente['eh_de_hoje'])) {
@@ -295,6 +298,11 @@ class TraducaoReversaOpenAI
                 "success" => true,
                 "id" => (int) $pendente['id'],
                 "texto" => $pendente['texto_nativo'],
+                // Só pro iniciante (ver dica opcional no front) - pra
+                // intermediário/avançado o gabarito continua escondido até o
+                // aluno clicar "Não sei" (ver handleNaoSei), senão o
+                // exercício de tradução virava cópia.
+                "gabarito_dica" => $ehIniciante ? $pendente['texto_traduzido_gabarito'] : null,
             ];
         }
 
@@ -377,13 +385,26 @@ class TraducaoReversaOpenAI
                 . "pra fugir disso. ";
         }
 
+        $ehIniciante = mb_stripos($nivelNome, 'iniciante') !== false;
+
         $systemPrompt = $instrucaoAntiRepeticao
             . "Você é um professor de idiomas. Crie UM pequeno texto (1 a 2 frases), em {$idiomaNativoNome}, "
             . "pra um aluno de nível {$nivelNome} praticar tradução do {$idiomaNativoNome} para {$idiomaAprendendoNome}. "
-            . "Ajuste o vocabulário e a complexidade gramatical do texto pro nível do aluno - iniciante pede frases "
-            . "curtas e diretas, com estruturas simples (evite orações subordinadas ou múltiplas ideias na mesma "
-            . "frase); intermediário pode incluir conectivos e tempos verbais variados; avançado pode usar "
-            . "vocabulário mais rico e estruturas mais elaboradas. Monte o texto usando trechos das frases "
+            . "Ajuste o vocabulário e a complexidade gramatical do texto pro nível do aluno - intermediário pode "
+            . "incluir conectivos e tempos verbais variados; avançado pode usar vocabulário mais rico e estruturas "
+            . "mais elaboradas. ";
+
+        if ($ehIniciante) {
+            $systemPrompt .= "REGRAS RÍGIDAS pro iniciante (nível A1/A2 real, não confundir com intermediário): "
+                . "(1) só presente simples ou passado simples - NUNCA tempos compostos/perfeitos, condicionais, "
+                . "ou futuro com estruturas elaboradas; (2) UMA ÚNICA oração, sem nenhum conectivo de subordinação "
+                . "(porque/que/embora/se/quando e equivalentes) - se a ideia precisar de 2 orações pra fazer "
+                . "sentido, simplifique a ideia em vez de ligar duas orações; (3) só vocabulário do dia a dia mais "
+                . "comum (objetos, ações e lugares básicos) - PROIBIDO expressões idiomáticas ou termos técnicos/ "
+                . "abstratos; (4) frase curta e direta, sem vírgulas múltiplas. ";
+        }
+
+        $systemPrompt .= "Monte o texto usando trechos das frases "
             . "fornecidas pelo aluno a seguir - elas são a matéria-prima principal do texto, não apenas uma "
             . "referência solta de vocabulário. As frases vêm de temas variados do dia a dia do aluno - SEMPRE "
             . "QUE FOR PLAUSÍVEL, combine trechos de frases de temas DIFERENTES dentro de uma mesma cena real (ex: "
@@ -525,6 +546,7 @@ class TraducaoReversaOpenAI
             "success" => true,
             "id" => $novoId,
             "texto" => $texto,
+            "gabarito_dica" => $ehIniciante ? $gabarito : null,
         ];
     }
 
@@ -628,7 +650,9 @@ class TraducaoReversaOpenAI
             ];
         }
 
-        return self::avaliarESalvarResposta($pdo, $chat, $id, $row, $tentativaAtual, $resposta, $idiomaNativoNome, $idiomaAprendendoNome, true);
+        $nivelNome = Nivel::obterNomeDoUsuario($pdo, $user_id);
+
+        return self::avaliarESalvarResposta($pdo, $chat, $id, $row, $tentativaAtual, $resposta, $idiomaNativoNome, $idiomaAprendendoNome, true, $nivelNome);
     }
 
     public static function responderTexto(
@@ -654,7 +678,9 @@ class TraducaoReversaOpenAI
 
         $tentativaAtual = (int) $row['tentativas'] + 1;
 
-        return self::avaliarESalvarResposta($pdo, $chat, $id, $row, $tentativaAtual, $respostaTexto, $idiomaNativoNome, $idiomaAprendendoNome, false);
+        $nivelNome = Nivel::obterNomeDoUsuario($pdo, $user_id);
+
+        return self::avaliarESalvarResposta($pdo, $chat, $id, $row, $tentativaAtual, $respostaTexto, $idiomaNativoNome, $idiomaAprendendoNome, false, $nivelNome);
     }
 
     // "Não sei" - aluno desiste do texto pendente sem tentar responder.
@@ -701,10 +727,12 @@ class TraducaoReversaOpenAI
         string $resposta,
         string $idiomaNativoNome,
         string $idiomaAprendendoNome,
-        bool $ehAudio
+        bool $ehAudio,
+        ?string $nivelNome = null
     ): array {
         $textoOriginal = $row['texto_nativo'];
         $gabarito = $row['texto_traduzido_gabarito'];
+        $ehIniciante = $nivelNome !== null && mb_stripos($nivelNome, 'iniciante') !== false;
 
         if (verificarConteudoImproprio($resposta)) {
             $esgotou = self::registrarTentativaSemNota($pdo, $id, $tentativaAtual, $resposta);
@@ -725,10 +753,23 @@ class TraducaoReversaOpenAI
                 . "gramatical real.";
         } else {
             $tipoResposta = "ESCRITA (digitada pelo próprio aluno)";
-            $focoAvaliacao = "Avalie com rigor a escrita: ortografia, gramática, concordância, pontuação e uso "
-                . "correto das palavras. Como o aluno digitou a resposta, não há motivo pra tolerância com erros - "
-                . "aponte no feedback os erros de escrita mais importantes de forma específica.";
+            $focoAvaliacao = $ehIniciante
+                ? "Avalie a escrita olhando primeiro se o sentido foi preservado e comunicado com clareza - erros "
+                    . "pequenos e esperados de quem está começando (artigo errado ou faltando, preposição errada, "
+                    . "concordância verbal/nominal simples) não devem pesar muito na nota, mencione-os no feedback "
+                    . "de forma encorajadora mas sem tratá-los como erro grave."
+                : "Avalie com rigor a escrita: ortografia, gramática, concordância, pontuação e uso "
+                    . "correto das palavras. Como o aluno digitou a resposta, não há motivo pra tolerância com erros - "
+                    . "aponte no feedback os erros de escrita mais importantes de forma específica.";
         }
+
+        $instrucaoNivelAvaliacao = $ehIniciante
+            ? "O aluno está no nível INICIANTE (A1/A2) - priorize se ele conseguiu comunicar o sentido do texto "
+                . "original com clareza acima de perfeição gramatical. Erros pequenos e esperados nesse nível "
+                . "(artigo, preposição, tempo verbal simples, concordância) devem reduzir pouco a nota, não muito - "
+                . "reserve nota baixa pra quando o sentido realmente mudou. O feedback deve ser encorajador, "
+                . "apontando o erro sem fazer parecer grave. "
+            : "";
 
         // Testado direto na API (com gpt-5-mini): "sempre levo X" traduzido
         // como "nunca viajo sem X" (negação dupla logicamente equivalente) é
@@ -741,7 +782,9 @@ class TraducaoReversaOpenAI
         $systemPrompt = "Você é um professor de idiomas avaliando a tradução {$tipoResposta} de um aluno. Vai "
             . "receber um texto original em {$idiomaNativoNome}, a tradução de referência em "
             . "{$idiomaAprendendoNome} (só como apoio seu, não mostre ela pro aluno) e a tradução que o aluno "
-            . "produziu. REQUISITO OBRIGATÓRIO: a tradução do aluno precisa estar em {$idiomaAprendendoNome} - se "
+            . "produziu. "
+            . $instrucaoNivelAvaliacao
+            . "REQUISITO OBRIGATÓRIO: a tradução do aluno precisa estar em {$idiomaAprendendoNome} - se "
             . "tiver palavras de outro idioma (verbos, artigos, conectivos, substantivos etc, incluindo do idioma "
             . "nativo do aluno), ela é automaticamente incorreta (nota baixa, no máximo 3, correto=false), mesmo "
             . "que o sentido esteja certo, e o feedback deve deixar claro que a tradução precisa ser em "

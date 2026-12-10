@@ -251,6 +251,9 @@ class TraducaoReversaController
 
             if ($resultado['success']) {
                 $resultado['idioma_alvo'] = $idiomaAprendendo;
+                // Front usa isso pra decidir se mostra a dica opcional
+                // (palavras do gabarito embaralhadas) antes do aluno responder.
+                $resultado['nivel_iniciante'] = mb_stripos($nivel, 'iniciante') !== false;
 
                 $plano = $this->getPlano();
 
