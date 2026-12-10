@@ -80,8 +80,12 @@ class FraseDoDia
         $ehIniciante = $nivelNome !== null && mb_stripos($nivelNome, 'iniciante') !== false;
         $ehAvancado = $nivelNome !== null && mb_stripos($nivelNome, 'avan') !== false;
 
+        // Reduzido de [90,110]/[30,45] - o próprio prompt (ver $systemPrompt
+        // abaixo) reconhecia que uma frase de 1 oração só "SEMPRE fica curta
+        // demais" pra esse teto, ou seja, o iniciante nunca recebia uma frase
+        // de verdade curta. Reportado como "muito grande" pro A1/A2 real.
         if ($ehIniciante) {
-            return $ehCjk ? [30, 45] : [90, 110];
+            return $ehCjk ? [16, 22] : [45, 60];
         }
 
         if ($ehAvancado) {
@@ -449,13 +453,22 @@ class FraseDoDia
                 . "ajustando pessoa gramatical ou tempo verbal pra combinar com o resto, ajuste; se não der pra "
                 . "encaixar sem parecer forçado, não use esse trecho.";
 
+        $ehIniciante = mb_stripos($nivelNome, 'iniciante') !== false;
+
         $systemPrompt = "Você é um professor de idiomas escrevendo uma frase de exemplo em {$idiomaNome} pra um aluno "
             . "de nível {$nivelNome}. Ajuste o vocabulário e a complexidade gramatical da frase pro nível dele - "
-            . "iniciante pede estruturas simples e vocabulário básico do dia a dia; intermediário pode incluir "
-            . "conectivos e tempos verbais variados; avançado precisa se destacar claramente do intermediário: use "
-            . "vocabulário menos comum (não óbvio, nada de palavras básicas de novo), expressões idiomáticas ou "
-            . "phrasal verbs quando fizer sentido, oração subordinada (relativa, condicional ou concessiva) e "
-            . "variação de tempo/modo verbal - não apenas mais uma oração colada com 'e'/'porque'. "
+            . "intermediário pode incluir conectivos e tempos verbais variados; avançado precisa se destacar "
+            . "claramente do intermediário: use vocabulário menos comum (não óbvio, nada de palavras básicas de "
+            . "novo), expressões idiomáticas ou phrasal verbs quando fizer sentido, oração subordinada (relativa, "
+            . "condicional ou concessiva) e variação de tempo/modo verbal - não apenas mais uma oração colada com "
+            . "'e'/'porque'. "
+            . ($ehIniciante ? "REGRAS RÍGIDAS pro iniciante (nível A1/A2 real, não confundir com intermediário): "
+                . "(1) só presente simples ou passado simples - NUNCA tempos compostos/perfeitos, condicionais, ou "
+                . "futuro com estruturas elaboradas; (2) UMA ÚNICA oração, sem nenhum conectivo de subordinação "
+                . "(porque/que/embora/se/quando e equivalentes) - pra chegar no tamanho pedido, elabore com MAIS "
+                . "DETALHE na MESMA oração (advérbios de tempo/lugar/frequência, um complemento extra), nunca "
+                . "ligando uma 2ª oração; (3) só vocabulário do dia a dia mais comum (objetos, ações e lugares "
+                . "básicos) - PROIBIDO phrasal verbs, expressões idiomáticas ou termos técnicos/abstratos. " : "")
             . "REQUISITO MAIS IMPORTANTE: a frase precisa ter entre {$min} e {$max} caracteres, contando espaços e "
             . "pontuação - conte os caracteres mentalmente antes de responder e, se estiver fora dessa faixa, "
             . "reescreva até acertar. Frases curtas de uma oração só (tipo 'I like coffee.') SEMPRE ficam curtas "
@@ -1019,8 +1032,18 @@ class FraseDoDia
             ];
         }
 
+        $nivelNome = Nivel::obterNomeDoUsuario($pdo, $user_id);
+        $ehIniciante = mb_stripos($nivelNome, 'iniciante') !== false;
+        $instrucaoNivelLeitura = $ehIniciante
+            ? "O aluno está no nível INICIANTE (A1/A2) - seja mais generoso na nota de pronúncia e fluência: "
+                . "hesitação, ritmo mais lento ou uma pequena pausa entre palavras são esperados nesse nível e não "
+                . "devem pesar muito na nota, reserve nota baixa só pra divergência clara (palavra trocada/omitida) "
+                . "ou erro grosseiro de pronúncia. Feedback encorajador. "
+            : "";
+
         $systemPrompt = "Você é um professor de idiomas avaliando a leitura em voz alta de um aluno. "
             . "Vai receber a frase original (em {$idiomaNome}) e a transcrição de voz-pra-texto do que o aluno disse. "
+            . $instrucaoNivelLeitura
             . "REQUISITO OBRIGATÓRIO: o aluno precisa ler em {$idiomaNome} - se a transcrição estiver em outro idioma "
             . "(por exemplo, se ele leu a tradução em vez da frase original), a leitura é automaticamente incorreta "
             . "(nota no máximo 3 em todos os campos), e o feedback de pronúncia deve deixar claro que ele leu no "

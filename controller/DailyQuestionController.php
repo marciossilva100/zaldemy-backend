@@ -207,6 +207,10 @@ class DailyQuestionController
             $resultado = DailyQuestionOpenAI::obterPergunta($this->pdo, $this->chatGeracao, $user_id, $phrases, $idioma, $idiomaNativo, $nivel, $categoriaIds, $this->conectivosObrigatorios, $plano);
 
             if ($resultado['success']) {
+                // Front usa isso pra decidir se mostra a dica opcional
+                // (exemplo de resposta) antes do aluno responder.
+                $resultado['nivel_iniciante'] = mb_stripos($nivel, 'iniciante') !== false;
+
                 if ($plano === 1) {
                     $resultado['numero'] = DailyQuestionOpenAI::contarHoje($this->pdo, $user_id) + 1;
                     $resultado['total'] = DailyQuestionOpenAI::LIMITE_DIARIO_PREMIUM;

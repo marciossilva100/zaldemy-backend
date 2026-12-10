@@ -7,7 +7,7 @@
 require_once __DIR__ . '/../dotenv.php';
 carregarEnv(__DIR__ . '/../.env');
 
-if (!isset($_ENV['OPEN_AI'])) {
+if (!isset($_ENV['GOOGLE_TTS_API_KEY'])) {
     die(json_encode([
         "erro" => true,
         "mensagem" => "API KEY não configurada"
@@ -231,9 +231,13 @@ $action = $_GET['action'] ?? ($input['action'] ?? null);
 // =========================
 // 📦 CLASS
 // =========================
-require_once __DIR__ . '/../api/OpenAiTts.php';
+// Voz natural migrada da OpenAI (tts-1-hd, desligado em 6/jan/2027) pro
+// Google Cloud TTS - ver api/GoogleTts.php. api/OpenAiTts.php fica no
+// código como plano B (rollback = só trocar essa linha de volta), não é
+// mais referenciado em lugar nenhum além deste comentário.
+require_once __DIR__ . '/../api/GoogleTts.php';
 
-$tts = new OpenAiTts($_ENV['OPEN_AI']);
+$tts = new GoogleTts($_ENV['GOOGLE_TTS_API_KEY']);
 
 try {
 

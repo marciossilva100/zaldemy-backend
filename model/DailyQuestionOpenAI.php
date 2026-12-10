@@ -77,8 +77,12 @@ class DailyQuestionOpenAI
 
         $ehIniciante = $nivelNome !== null && mb_stripos($nivelNome, 'iniciante') !== false;
 
+        // Reduzido de 100/40 - reportado como "pergunta muito grande" pro
+        // iniciante de verdade (A1/A2): 100 caracteres cabe uma frase
+        // composta com 2 orações, o que já é intermediário. 55/18 força uma
+        // pergunta de 1 oração só.
         if ($ehIniciante) {
-            return $ehCjk ? 40 : 100;
+            return $ehCjk ? 18 : 55;
         }
 
         // Intermediário tinha o MESMO limite do avançado (220/90) - reportado
@@ -199,7 +203,7 @@ class DailyQuestionOpenAI
 
     private static function getPendente(PDO $pdo, int $user_id): ?array
     {
-        $sql = "SELECT f.id, f.question, f.question_traducao, f.categoria_ids_escolhidos, DATE(f.data_criacao) = CURDATE() AS eh_de_hoje
+        $sql = "SELECT f.id, f.question, f.question_traducao, f.categoria_ids_escolhidos, f.exemplo_resposta, DATE(f.data_criacao) = CURDATE() AS eh_de_hoje
                 FROM perguntas_ia f
                 INNER JOIN idioma_referencia ir
                     ON ir.idioma_nativo = f.idioma_nativo
@@ -370,6 +374,7 @@ class DailyQuestionOpenAI
                 "id" => (int) $pendente['id'],
                 "question" => $pendente['question'],
                 "traducao" => $pendente['question_traducao'],
+                "exemplo_resposta" => $pendente['exemplo_resposta'] ?? null,
                 "question_destacada" => self::destacarPalavrasConhecidas($pendente['question'], $todasFrases, $idiomaNome),
             ];
         }
@@ -460,14 +465,28 @@ class DailyQuestionOpenAI
                 . "frases fornecidas pra fugir disso. ";
         }
 
+        $ehIniciante = mb_stripos($nivelNome, 'iniciante') !== false;
+
         $systemPrompt = $instrucaoAntiRepeticao
             . "Você é um professor de idiomas. Crie UMA pergunta simples em {$idiomaNome}, pra um aluno de "
             . "nível {$nivelNome}, respondível oralmente em uma frase, e também a tradução dela em {$idiomaNativoNome}. "
-            . "Ajuste o vocabulário e a complexidade gramatical da pergunta pro nível do aluno - iniciante pede "
-            . "uma pergunta CURTA e direta, com estruturas simples e vocabulário básico (evite orações "
-            . "subordinadas ou múltiplas ideias na mesma pergunta); intermediário pode incluir conectivos e "
-            . "tempos verbais variados; avançado pode usar vocabulário mais rico e estruturas mais elaboradas. "
-            . "Monte a pergunta usando trechos das frases fornecidas pelo aluno a seguir - elas são a matéria-prima "
+            . "Ajuste o vocabulário e a complexidade gramatical da pergunta pro nível do aluno - intermediário pode "
+            . "incluir conectivos e tempos verbais variados; avançado pode usar vocabulário mais rico e estruturas "
+            . "mais elaboradas. ";
+
+        if ($ehIniciante) {
+            $systemPrompt .= "REGRAS RÍGIDAS pro iniciante (nível A1/A2 real, não confundir com intermediário): "
+                . "(1) só presente simples ou passado simples - NUNCA tempos compostos/perfeitos (ex: 'have been "
+                . "doing'), condicionais, ou futuro com estruturas elaboradas; (2) UMA ÚNICA oração, sem nenhum "
+                . "conectivo de subordinação (porque/that/although/if/when/since e equivalentes em {$idiomaNome}) - "
+                . "se a ideia precisar de 2 orações pra fazer sentido, simplifique a ideia em vez de ligar duas "
+                . "orações; (3) só vocabulário do dia a dia mais comum (objetos, ações e lugares básicos) - PROIBIDO "
+                . "phrasal verbs, expressões idiomáticas ou termos técnicos/abstratos; (4) frase curta e direta, sem "
+                . "vírgulas múltiplas. Exemplo do nível certo: 'Do you like coffee?' ou 'What did you eat today?' - "
+                . "NUNCA algo como 'What would you do if you could travel anywhere, and why?' (isso é avançado). ";
+        }
+
+        $systemPrompt .= "Monte a pergunta usando trechos das frases fornecidas pelo aluno a seguir - elas são a matéria-prima "
             . "principal da pergunta, não apenas uma referência solta de vocabulário. As frases vêm de temas "
             . "variados do dia a dia do aluno - SEMPRE QUE FOR PLAUSÍVEL, combine trechos de frases de temas "
             . "DIFERENTES dentro de uma mesma cena real (ex: uma situação sobre compras pode mencionar algo de "
@@ -578,7 +597,18 @@ class DailyQuestionOpenAI
             }
         }
 
-        $systemPrompt .= 'Responda em JSON: {"pergunta": "...", "traducao": "..."}';
+        if ($ehIniciante) {
+            // Gerado JUNTO com a pergunta (mesma chamada, sem custo extra de
+            // API) pra poder mostrar como dica ANTES do aluno responder -
+            // diferente de "resposta_ideal" em avaliarESalvarResposta, que só
+            // existe DEPOIS de responder.
+            $systemPrompt .= "Gere também o campo \"exemplo_resposta\": um exemplo de resposta simples pra essa "
+                . "pergunta, no MESMO nível iniciante (mesmas regras rígidas acima: 1 oração, presente/passado "
+                . "simples, vocabulário básico), em {$idiomaNome}. ";
+            $systemPrompt .= 'Responda em JSON: {"pergunta": "...", "traducao": "...", "exemplo_resposta": "..."}';
+        } else {
+            $systemPrompt .= 'Responda em JSON: {"pergunta": "...", "traducao": "..."}';
+        }
 
         // A IA nem sempre respeita o limite de caracteres à primeira tentativa -
         // tenta encurtar a MESMA pergunta (até MAX_TENTATIVAS_GERACAO vezes)
@@ -586,6 +616,7 @@ class DailyQuestionOpenAI
         // "...and I'll stay focused to", sem terminar o pensamento).
         $question = null;
         $traducao = null;
+        $exemploResposta = null;
 
         for ($tentativa = 1; $tentativa <= self::MAX_TENTATIVAS_GERACAO; $tentativa++) {
             $resultado = $chat->completar([
@@ -605,6 +636,7 @@ class DailyQuestionOpenAI
 
             $questionCandidata = trim((string) $decodificado['pergunta'], "\" \n\r\t");
             $traducaoCandidata = trim((string) ($decodificado['traducao'] ?? ''), "\" \n\r\t");
+            $exemploRespostaCandidata = $ehIniciante ? trim((string) ($decodificado['exemplo_resposta'] ?? ''), "\" \n\r\t") : null;
 
             if (mb_strlen($questionCandidata) > $maxPergunta) {
                 $encurtada = self::encurtarPergunta($chat, $questionCandidata, $idiomaNome, $idiomaNativoNome, $maxPergunta);
@@ -631,6 +663,7 @@ class DailyQuestionOpenAI
             if (mb_strlen($questionCandidata) <= $maxPergunta && $terminaComInterrogacao && !$excedeuFontes) {
                 $question = $questionCandidata;
                 $traducao = self::truncarPreservandoPalavras($traducaoCandidata, $limiteTraducao);
+                $exemploResposta = $exemploRespostaCandidata ?: null;
                 break;
             }
 
@@ -639,6 +672,7 @@ class DailyQuestionOpenAI
             // de truncar no meio, o que deixaria o final sem sentido.
             $question = $questionCandidata;
             $traducao = $traducaoCandidata;
+            $exemploResposta = $exemploRespostaCandidata ?: null;
         }
 
         // Garante a conexão viva antes de escrever - ver garantirConexaoViva()
@@ -653,11 +687,11 @@ class DailyQuestionOpenAI
         // (null em geração automática) - ver obterCategoriaEscolhidaHoje.
         $categoriaIdsStr = !empty($categoriaIds) ? implode(',', $categoriaIds) : null;
         $stmt = $pdo->prepare("
-            INSERT INTO perguntas_ia (user_id, status_id, question, question_traducao, idioma_nativo, idioma_aprender, categoria_ids_escolhidos)
-            SELECT :user_id, 0, :question, :traducao, ir.idioma_nativo, ir.idioma_aprender, :categoria_ids
+            INSERT INTO perguntas_ia (user_id, status_id, question, question_traducao, idioma_nativo, idioma_aprender, categoria_ids_escolhidos, exemplo_resposta)
+            SELECT :user_id, 0, :question, :traducao, ir.idioma_nativo, ir.idioma_aprender, :categoria_ids, :exemplo_resposta
             FROM idioma_referencia ir WHERE ir.id_user = :user_id2
         ");
-        $stmt->execute([':user_id' => $user_id, ':question' => $question, ':traducao' => $traducao, ':categoria_ids' => $categoriaIdsStr, ':user_id2' => $user_id]);
+        $stmt->execute([':user_id' => $user_id, ':question' => $question, ':traducao' => $traducao, ':categoria_ids' => $categoriaIdsStr, ':exemplo_resposta' => $exemploResposta, ':user_id2' => $user_id]);
         // Captura o id JÁ AQUI - ver comentário equivalente em
         // FraseDoDia::obterFraseDoDia (lastInsertId() depois de
         // registrarUsadas() retorna 0, confirmado isolado).
@@ -672,6 +706,7 @@ class DailyQuestionOpenAI
             "id" => $novoId,
             "question" => $question,
             "traducao" => $traducao,
+            "exemplo_resposta" => $exemploResposta,
             // Contra TODO o catálogo elegível do usuário, não só o pool de até
             // 50 frases usado nesta geração - senão o destaque nunca marca
             // palavra conhecida que só aparece em frases de fora do pool
@@ -1047,7 +1082,9 @@ class DailyQuestionOpenAI
             ];
         }
 
-        return self::avaliarESalvarResposta($pdo, $chat, $perguntaId, $row, $tentativaAtual, $transcricao, $idiomaNome, $idiomaNativoNome, true);
+        $nivelNome = Nivel::obterNomeDoUsuario($pdo, $user_id);
+
+        return self::avaliarESalvarResposta($pdo, $chat, $perguntaId, $row, $tentativaAtual, $transcricao, $idiomaNome, $idiomaNativoNome, true, $nivelNome);
     }
 
     // Mesmo fluxo de avaliação do áudio, mas pra quem prefere digitar a
@@ -1076,7 +1113,9 @@ class DailyQuestionOpenAI
 
         $tentativaAtual = (int) $row['tentativas'] + 1;
 
-        return self::avaliarESalvarResposta($pdo, $chat, $perguntaId, $row, $tentativaAtual, $respostaTexto, $idiomaNome, $idiomaNativoNome, false);
+        $nivelNome = Nivel::obterNomeDoUsuario($pdo, $user_id);
+
+        return self::avaliarESalvarResposta($pdo, $chat, $perguntaId, $row, $tentativaAtual, $respostaTexto, $idiomaNome, $idiomaNativoNome, false, $nivelNome);
     }
 
     private static function buscarPerguntaPendente(PDO $pdo, int $perguntaId, int $user_id): ?array
@@ -1097,9 +1136,11 @@ class DailyQuestionOpenAI
         string $resposta,
         string $idiomaNome,
         string $idiomaNativoNome,
-        bool $ehAudio
+        bool $ehAudio,
+        ?string $nivelNome = null
     ): array {
         $question = $row['question'];
+        $ehIniciante = $nivelNome !== null && mb_stripos($nivelNome, 'iniciante') !== false;
 
         // Mesma checagem já aplicada em frases/categorias - a resposta é
         // texto que o próprio usuário produziu, sem moderação nenhuma antes disso.
@@ -1128,11 +1169,24 @@ class DailyQuestionOpenAI
                 . "gramatical real.";
         } else {
             $tipoResposta = "ESCRITA (digitada pelo próprio aluno)";
-            $focoAvaliacao = "Avalie com rigor a escrita: ortografia, gramática, concordância (verbal e nominal), "
-                . "pontuação e uso correto das palavras, além de se a resposta faz sentido pra pergunta. Como o "
-                . "aluno digitou a resposta, não há motivo pra tolerância com erros - aponte no feedback os erros "
-                . "de escrita mais importantes de forma específica.";
+            $focoAvaliacao = $ehIniciante
+                ? "Avalie a escrita olhando primeiro se a resposta faz sentido pra pergunta e comunica a ideia com "
+                    . "clareza - erros pequenos e esperados de quem está começando (artigo errado ou faltando, "
+                    . "preposição errada, concordância verbal/nominal simples) não devem pesar muito na nota, "
+                    . "mencione-os no feedback de forma encorajadora mas sem tratá-los como erro grave."
+                : "Avalie com rigor a escrita: ortografia, gramática, concordância (verbal e nominal), "
+                    . "pontuação e uso correto das palavras, além de se a resposta faz sentido pra pergunta. Como o "
+                    . "aluno digitou a resposta, não há motivo pra tolerância com erros - aponte no feedback os erros "
+                    . "de escrita mais importantes de forma específica.";
         }
+
+        $instrucaoNivelAvaliacao = $ehIniciante
+            ? "O aluno está no nível INICIANTE (A1/A2) - priorize se ele conseguiu comunicar a ideia com clareza "
+                . "acima de perfeição gramatical. Erros pequenos e esperados nesse nível (artigo, preposição, tempo "
+                . "verbal simples, concordância) devem reduzir pouco a nota, não muito - reserve nota baixa pra "
+                . "quando a resposta realmente não faz sentido ou não responde ao que foi perguntado. O feedback "
+                . "deve ser encorajador, apontando o erro sem fazer parecer grave. "
+            : "";
 
         // Testado direto na API: gpt-5-nano confundia resposta curta/incompleta
         // com idioma errado (ex: pergunta "How old are you?", resposta "25" -
@@ -1144,6 +1198,7 @@ class DailyQuestionOpenAI
         // realmente em português.
         $systemPrompt = "Você é um professor de idiomas avaliando a resposta {$tipoResposta} de um aluno. Vai receber a "
             . "pergunta e a resposta do aluno. "
+            . $instrucaoNivelAvaliacao
             . "REQUISITO OBRIGATÓRIO: o aluno precisa responder em {$idiomaNome} (o mesmo idioma da pergunta) - se a "
             . "resposta tiver palavras de outro idioma (verbos, artigos, conectivos, substantivos etc, incluindo do "
             . "idioma nativo do aluno), ela é automaticamente incorreta (nota baixa, no máximo 3, correto=false), "
