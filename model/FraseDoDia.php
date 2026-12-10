@@ -505,6 +505,14 @@ class FraseDoDia
             . "primeira pessoa também (\"eu fatio... eu provo... eu limpo\"), nunca um verbo isolado indo pra "
             . "outra pessoa/conjugação por engano (ex: \"eu fatiou\" está ERRADO - é 3ª pessoa misturada numa "
             . "frase em 1ª pessoa; o certo é \"eu fatiei\"). Revise cada verbo da tradução antes de responder. "
+            . "CUIDADO TAMBÉM COM TEMPO VERBAL MISTURADO SEM MOTIVO: se duas orações da tradução se referem à "
+            . "MESMA linha do tempo (ex: duas ações futuras dentro da mesma cena), use a MESMA forma verbal nas "
+            . "duas, nunca registros diferentes pra expressar o mesmo tempo (ex: em português, \"vou à loja e "
+            . "comprarei pão\" está ERRADO - mistura o futuro perifrástico \"vou\" com o futuro simples "
+            . "\"comprarei\" pra duas ações da mesma cena futura; o certo é escolher só uma forma pras duas: "
+            . "\"vou à loja e compro pão\" ou \"irei à loja e comprarei pão\"). Aplique esse mesmo cuidado de "
+            . "consistência em {$idiomaNativoNome}, usando as formas verbais que esse idioma realmente tem "
+            . "disponíveis pra expressar a mesma ideia de tempo. "
             . 'Responda em JSON: {"frase": "...", "traducao": "..."}';
 
         $userContent = "Frases que o aluno já estuda:\n" . $phrasesText;
