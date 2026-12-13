@@ -118,7 +118,7 @@ try {
         // gpt-5-mini (não o nano padrão) - mesmo motivo da Frase do Dia e
         // Perguntas: nano mistura fragmentos sem relação ao compor várias
         // rodadas novas a partir do corpus de frases do usuário.
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
         $idioma = TiroCerteiro::getIdiomaAprendendo($pdo, $user_id);
         $idiomaNativo = TiroCerteiro::getIdiomaNativo($pdo, $user_id);
         $nivel = Nivel::obterNomeDoUsuario($pdo, $user_id);
@@ -152,7 +152,7 @@ try {
             exit;
         }
 
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
         $idioma = TiroCerteiro::getIdiomaAprendendo($pdo, $user_id);
         $idiomaNativo = TiroCerteiro::getIdiomaNativo($pdo, $user_id);
         $nivel = Nivel::obterNomeDoUsuario($pdo, $user_id);

@@ -81,8 +81,8 @@ class TraducaoReversaController
         // consistentemente paráfrases válidas com negação dupla ("sempre
         // levo X" -> "nunca viajo sem X"), marcando como sentido errado
         // mesmo com instrução explícita no prompt; mini acerta esse caso.
-        $this->chat = new OpenAiChat($apiKey, "gpt-5-mini");
-        $this->chatGeracao = new OpenAiChat($apiKey, "gpt-5-mini");
+        $this->chat = new OpenAiChat($apiKey, OpenAiChat::MODELO_GERACAO);
+        $this->chatGeracao = new OpenAiChat($apiKey, OpenAiChat::MODELO_GERACAO);
         $this->transcribe = new OpenAiTranscribe($apiKey);
     }
 
