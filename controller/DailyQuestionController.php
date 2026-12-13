@@ -107,8 +107,8 @@ class DailyQuestionController
         // nas 5 de 5, com feedback bem mais específico. Mesmo motivo que já
         // levou $this->chatGeracao a usar mini (nano confunde conteúdo
         // parecido/mal formado com algo que não é).
-        $this->chat = new OpenAiChat($apiKey, "gpt-5-mini");
-        $this->chatGeracao = new OpenAiChat($apiKey, "gpt-5-mini");
+        $this->chat = new OpenAiChat($apiKey, OpenAiChat::MODELO_GERACAO);
+        $this->chatGeracao = new OpenAiChat($apiKey, OpenAiChat::MODELO_GERACAO);
         $this->transcribe = new OpenAiTranscribe($apiKey);
     }
 

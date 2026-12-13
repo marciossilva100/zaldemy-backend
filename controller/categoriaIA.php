@@ -59,7 +59,7 @@ try {
             exit;
         }
 
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
 
         $resultado = CategoriaIA::criarComIA($pdo, $chat, $user_id, $plano, $topico, $categoriaPublica);
 
@@ -80,7 +80,7 @@ try {
             exit;
         }
 
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
 
         $resultado = CategoriaIA::criarParaOnboarding($pdo, $chat, $user_id, $topico);
 

@@ -110,7 +110,7 @@ try {
         // trechos das frases do aluno de forma bem mais coerente que o nano
         // nessa tarefa específica de "compor" texto novo a partir de várias
         // frases soltas.
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
         $idioma = FraseDoDia::getIdiomaAprendendo($pdo, $user_id);
         $idiomaNativo = FraseDoDia::getIdiomaNativo($pdo, $user_id);
         $frases = FraseDoDia::getFrasesDoUsuario($pdo, $user_id, $categoriaIds);
@@ -158,7 +158,7 @@ try {
         // gramaticalmente ruim, nano alegou falsamente "idioma errado" na
         // maioria das tentativas mesmo com o prompt já reforçado; mini
         // acertou consistentemente.
-        $chat = new OpenAiChat($_ENV['OPEN_AI'], "gpt-5-mini");
+        $chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
         $transcribe = new OpenAiTranscribe($_ENV['OPEN_AI']);
 
         $resultado = FraseDoDia::responder(

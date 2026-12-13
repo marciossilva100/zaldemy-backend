@@ -21,7 +21,7 @@ if (!isset($_ENV['OPEN_AI'])) {
     exit(1);
 }
 
-$chat = new OpenAiChat($_ENV['OPEN_AI'], 'gpt-5-mini');
+$chat = new OpenAiChat($_ENV['OPEN_AI'], OpenAiChat::MODELO_GERACAO);
 
 $usuarios = CategoriaFraseDiariaIA::usuariosElegiveis($pdo);
 $categoriasProcessadas = 0;

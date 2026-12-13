@@ -2,17 +2,27 @@
 
 // Wrapper genérico pra modelos de raciocínio da família gpt-5 via
 // /v1/chat/completions. Usado pra gerar frase/pergunta do dia e pra corrigir
-// as respostas do aluno. Modelo padrão é o gpt-5-nano (mais barato); pra
-// geração de frase/pergunta usamos gpt-5-mini via o 2º parâmetro do
+// as respostas do aluno. Modelo padrão é o MODELO_PADRAO (mais barato); pra
+// geração de frase/pergunta usamos MODELO_GERACAO via o 2º parâmetro do
 // construtor - testado direto na API, o mini combina os trechos das frases
 // do aluno de forma bem mais coerente que o nano, que às vezes misturava
 // trechos sem relação (referências soltas a "you"/outra pessoa do nada).
+//
+// Nomes de modelo centralizados aqui de propósito (em vez de cravados em
+// cada controller/model que instancia OpenAiChat) - a OpenAI depreciou
+// "gpt-5-mini"/"gpt-5-nano" sem aviso prévio notado (11/12, derrubou todo
+// treino de IA em produção com "The model `gpt-5-mini` has been
+// deprecated"), e deixar o nome espalhado em ~10 arquivos obrigaria caçar e
+// trocar cada um na próxima depreciação. Agora é 1 lugar só.
 class OpenAiChat {
+
+    public const MODELO_PADRAO = "gpt-5.4-nano";
+    public const MODELO_GERACAO = "gpt-5.4-mini";
 
     private $apiKey;
     private $model;
 
-    public function __construct($apiKey, $model = "gpt-5-nano") {
+    public function __construct($apiKey, $model = self::MODELO_PADRAO) {
         $this->apiKey = $apiKey;
         $this->model = $model;
     }
@@ -25,11 +35,13 @@ class OpenAiChat {
         $data = [
             "model" => $this->model,
             "messages" => $messages,
-            // gpt-5-nano é um modelo de raciocínio - sem isso ele pode gastar
-            // todo o max_completion_tokens só "pensando" e nunca responder de
-            // fato (finish_reason=length, content vazio). Validado via teste
-            // real na API antes de implementar isso.
-            "reasoning_effort" => "minimal",
+            // Modelo de raciocínio - sem isso ele pode gastar todo o
+            // max_completion_tokens só "pensando" e nunca responder de fato
+            // (finish_reason=length, content vazio). Validado via teste real
+            // na API antes de implementar isso. "none" é o nível mínimo
+            // aceito pela família gpt-5.4 (o antigo "minimal" da família
+            // gpt-5 original não é mais aceito, ver nota no topo do arquivo).
+            "reasoning_effort" => "none",
             "max_completion_tokens" => $maxTokens,
         ];
 
