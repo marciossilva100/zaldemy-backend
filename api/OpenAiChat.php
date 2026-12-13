@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../controller/email.php';
+
 // Wrapper genérico pra modelos de raciocínio da família gpt-5 via
 // /v1/chat/completions. Usado pra gerar frase/pergunta do dia e pra corrigir
 // as respostas do aluno. Modelo padrão é o MODELO_PADRAO (mais barato); pra
@@ -66,6 +68,7 @@ class OpenAiChat {
 
         if (curl_errno($ch)) {
             $erroCurl = curl_error($ch);
+            $this->alertarAdminSeNecessario($erroCurl);
             return ["erro" => true, "mensagem" => $erroCurl];
         }
 
@@ -75,15 +78,54 @@ class OpenAiChat {
 
         if ($httpCode !== 200 || !isset($result['choices'][0]['message']['content'])) {
             $erro = $result['error']['message'] ?? "Erro HTTP {$httpCode}";
+            $this->alertarAdminSeNecessario($erro);
             return ["erro" => true, "mensagem" => $erro];
         }
 
         $texto = trim($result['choices'][0]['message']['content']);
 
         if ($texto === '') {
-            return ["erro" => true, "mensagem" => "Resposta vazia da API (possível estouro de max_completion_tokens)"];
+            $erro = "Resposta vazia da API (possível estouro de max_completion_tokens)";
+            $this->alertarAdminSeNecessario($erro);
+            return ["erro" => true, "mensagem" => $erro];
         }
 
         return ["erro" => false, "texto" => $texto];
+    }
+
+    // Limite de 1 email por hora (por classe de erro) pra não inundar o
+    // admin de aviso durante uma queda prolongada da API - sem isso, um
+    // treino usado com frequência dispararia dezenas de emails na mesma
+    // hora. Rate-limit em arquivo (não banco) de propósito: essa classe não
+    // tem (e não deveria precisar) de PDO só pra isso, e um arquivo
+    // continua funcionando mesmo que o problema do momento seja outro
+    // (ex: banco fora do ar).
+    private const ALERTA_INTERVALO_MINIMO_SEGUNDOS = 3600;
+
+    private function alertarAdminSeNecessario(string $mensagemErro): void {
+        $dir = __DIR__ . '/../cache_alertas';
+        $arquivo = $dir . '/openai_ultimo_alerta.txt';
+
+        try {
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+
+            $ultimoEnvio = is_file($arquivo) ? (int) file_get_contents($arquivo) : 0;
+
+            if (time() - $ultimoEnvio < self::ALERTA_INTERVALO_MINIMO_SEGUNDOS) {
+                return;
+            }
+
+            // Grava antes de enviar: se o SMTP também estiver indisponível,
+            // não queremos tentar de novo a cada chamada até o intervalo
+            // passar - 1 tentativa por hora é suficiente mesmo que ela falhe.
+            file_put_contents($arquivo, (string) time());
+
+            enviarEmailAlertaErroIA($this->model, $mensagemErro);
+        } catch (\Throwable $e) {
+            // Alerta é best-effort - uma falha aqui nunca pode derrubar a
+            // chamada de IA que o usuário está esperando.
+        }
     }
 }

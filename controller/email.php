@@ -403,6 +403,58 @@ function enviarEmailNotificacaoNovoCadastro($nome, $email, $canalAquisicao = nul
     }
 }
 
+// Disparado por OpenAiChat::completar() quando uma chamada de IA falha -
+// ver OpenAiChat::alertarAdminSeNecessario() pro rate-limit que evita
+// inundar o admin de emails numa queda prolongada da API. Motivo de existir:
+// até 13/12 uma falha na API de IA (ex: modelo depreciado pela OpenAI) só
+// aparecia pro usuário final como "Erro inesperado" na tela, sem ninguém do
+// time ficar sabendo até alguém reportar.
+function enviarEmailAlertaErroIA($modelo, $mensagemErro) {
+
+    $mail = new PHPMailer(true);
+
+    try {
+
+        $mail->isSMTP();
+        $mail->CharSet    = 'UTF-8';
+        $mail->Host       = $_ENV['MAIL_HOST'] ?? 'smtp.hostinger.com';
+        $mail->SMTPAuth   = true;
+        $mail->Username   = $_ENV['MAIL_USERNAME'] ?? 'adm@zaldemy.com';
+        $mail->Password   = $_ENV['MAIL_PASSWORD'] ?? '';
+        $mail->SMTPSecure = $_ENV['MAIL_ENCRYPTION'] ?? 'ssl';
+        $mail->Port       = $_ENV['MAIL_PORT'] ?? 465;
+
+        $fromEmail  = $_ENV['MAIL_FROM_ADDRESS'] ?? 'adm@zaldemy.com';
+        $fromName   = $_ENV['MAIL_FROM_NAME'] ?? 'Zaldemy';
+        $adminEmail = $_ENV['ADMIN_NOTIFICATION_EMAIL'] ?? '';
+
+        if ($adminEmail === '') {
+            return false;
+        }
+
+        $mail->setFrom($fromEmail, $fromName);
+        $mail->addAddress($adminEmail);
+
+        $mail->isHTML(true);
+        $mail->Subject = '⚠️ Falha na API de IA - Zaldemy';
+        $agora = date('d/m/Y H:i:s');
+        $mail->Body    = "
+            <h2>Falha ao chamar a API de IA</h2>
+            <p><strong>Quando:</strong> $agora</p>
+            <p><strong>Modelo:</strong> $modelo</p>
+            <p><strong>Erro:</strong> " . htmlspecialchars($mensagemErro) . "</p>
+            <p>Esse aviso é limitado a no máximo 1 por hora por tipo de falha, mesmo que a API continue falhando.</p>
+        ";
+
+        $mail->send();
+
+        return true;
+
+    } catch (Exception $e) {
+        return false;
+    }
+}
+
 // Único email que o usuário recebe no cadastro via "Entrar com Google" -
 // esse fluxo não tem email de verificação (o Google já verifica) nem
 // qualquer outro contato automático, então sem isso o usuário nunca recebia
