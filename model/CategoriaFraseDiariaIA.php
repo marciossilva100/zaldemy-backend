@@ -62,6 +62,16 @@ class CategoriaFraseDiariaIA
     // JANELA_INATIVIDADE_DIAS dias - pedido explícito do usuário: mesmo com
     // o recurso ligado nela, uma categoria que ele não está estudando não
     // deve ficar recebendo frase nova todo dia à toa.
+    // E que NÃO tenha nenhuma frase gerada por IA ainda não estudada
+    // (gerada_ia_diaria=1 e id_treino<2, mesmo critério de "estudada de
+    // verdade" usado acima e em Categorias::listarComQuantidade pro badge de
+    // "nova") - pedido explícito do usuário (14/12): sem essa trava, o cron
+    // empilhava 1 frase nova por dia mesmo que o aluno nunca tivesse
+    // estudado a de ontem, nem a de anteontem. Sem limite de dias de
+    // propósito (diferente do frase_nova_id em listarComQuantidade, que só
+    // controla um badge visual de 3 dias) - a frase pendente bloqueia a
+    // próxima geração até ser treinada, não importa há quanto tempo foi
+    // gerada.
     public static function categoriasElegiveis(PDO $pdo, int $user_id): array
     {
         $sql = "SELECT c.id, c.categoria, c.idioma_nativo, c.idioma_aprendendo
@@ -80,6 +90,13 @@ class CategoriaFraseDiariaIA
                     AND f.status_id > 0
                     AND t.id_treino >= 2
                     AND t.data_atualizacao >= DATE_SUB(NOW(), INTERVAL " . self::JANELA_INATIVIDADE_DIAS . " DAY)
+                )
+                AND NOT EXISTS (
+                    SELECT 1 FROM frases fp
+                    WHERE fp.categoria_id = c.id
+                    AND fp.status_id > 0
+                    AND fp.gerada_ia_diaria = 1
+                    AND fp.id_treino < 2
                 )";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([':user_id' => $user_id]);
