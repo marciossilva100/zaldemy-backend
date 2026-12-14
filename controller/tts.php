@@ -48,10 +48,12 @@ require_once 'authMiddleware.php';
 require_once '../model/Configuracoes.php';
 require_once '../model/PlanoLimitado.php';
 
-// Voz natural (OpenAI TTS) é liberada pro plano premium (limite diário, pra
-// manter o custo por chamada da API sob controle) e, como amostra grátis,
-// pro plano limitado (limite vitalício único - depois disso só virando
-// premium pra continuar usando voz natural).
+// Voz natural é liberada sem limite pro plano premium (ver
+// verificarAcessoAudioIa) e, como amostra grátis, pro plano limitado
+// (limite vitalício único - depois disso só virando premium pra continuar
+// usando voz natural). AUDIO_IA_LIMITE_DIARIO não é mais aplicado a
+// ninguém - fica só porque usoAudioIaHoje() continua útil pra consultar
+// volume de uso real se precisar revisar custo no futuro.
 const AUDIO_IA_LIMITE_DIARIO = 200;
 const AUDIO_IA_LIMITE_VITALICIO_LIMITADO = 10;
 
@@ -134,18 +136,22 @@ const CONTEXTOS_AUDIO_SEM_LIMITE_QUALQUER_PLANO = ['voz_natural_ia_frase_dia', '
 const CONTEXTOS_SEM_REGISTRO_AUDIO_IA = ['treino_palavra'];
 
 // Verifica se o plano do usuário pode usar voz natural e, se puder, se ainda
-// está dentro do limite (diário pro premium, vitalício pro limitado).
+// está dentro do limite (vitalício pro limitado; premium não tem mais
+// limite nenhum - decisão explícita do usuário em 14/12, depois de conferir
+// que o custo real é baixo o bastante (voz Google mais barata que a OpenAI
+// de antes + cache global por texto+idioma+voz, que torna qualquer replay
+// ou frase repetida entre usuários grátis depois da 1ª síntese).
 // Retorna null se pode prosseguir, ou o array de resposta JSON pra retornar
 // direto (bloqueando o acesso).
 function verificarAcessoAudioIa(PDO $pdo, int $userId, int $plano, bool $isPreload = false, ?string $contexto = null): ?array
 {
-    $semLimitePremium = in_array($contexto, CONTEXTOS_AUDIO_SEM_LIMITE_PREMIUM, true);
     $semLimiteQualquerPlano = in_array($contexto, CONTEXTOS_AUDIO_SEM_LIMITE_QUALQUER_PLANO, true);
 
+    // Premium: sem limite algum. O uso continua sendo registrado em
+    // audio_ia_uso (ver registrarUsoAudioIa, chamado por reservarUsoAudioIa
+    // logo abaixo) - não pra bloquear, só pra manter visibilidade real de
+    // volume caso precise revisar o custo no futuro.
     if ($plano === 1) {
-        if (!$semLimitePremium && usoAudioIaHoje($pdo, $userId) >= AUDIO_IA_LIMITE_DIARIO) {
-            return ["erro" => false, "limite_atingido" => true];
-        }
         return null;
     }
 
