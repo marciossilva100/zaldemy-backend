@@ -89,17 +89,6 @@ class CanalAquisicao
         $stmt->bindValue(':id', $user_id, PDO::PARAM_INT);
         $stmt->execute();
 
-        // Notificação de cadastro só dispara aqui, e não no momento do
-        // cadastro em si, porque o canal de aquisição ainda não existe
-        // nesse momento - só é capturado nesse passo do onboarding.
-        $stmt = $pdo->prepare('SELECT nome, email FROM usuarios WHERE id = :id LIMIT 1');
-        $stmt->bindValue(':id', $user_id, PDO::PARAM_INT);
-        $stmt->execute();
-        $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($usuario) {
-            enviarEmailNotificacaoNovoCadastro($usuario['nome'], $usuario['email'], $this->rede_social);
-        }
-
         return [
             'success' => true,
             'message' => 'Canal de aquisição registrado com sucesso.'
