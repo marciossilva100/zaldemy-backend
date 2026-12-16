@@ -119,10 +119,15 @@ class Auth {
             $stmt->bindParam(":user", $userId);
             $stmt->execute();
 
-            // Notificação de novo cadastro é disparada mais tarde, em
-            // CanalAquisicao::registrarCanal - só ali o canal de aquisição
-            // já foi informado pelo usuário.
             enviarEmailBoasVindasGoogle($email, $nome, $google->locale ?? null);
+
+            // Dispara aqui (cadastro em si), não só em
+            // CanalAquisicao::registrarCanal (última etapa do onboarding) -
+            // pedido explícito do usuário: quer ser avisado mesmo quando o
+            // usuário sai no meio do onboarding e nunca chega lá (ex: ficou
+            // travado, fechou o app). O canal de aquisição ainda não é
+            // conhecido nesse momento, por isso vai null.
+            enviarEmailNotificacaoNovoCadastro($nome, $email);
 
         } else {
 

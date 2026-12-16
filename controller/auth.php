@@ -172,9 +172,12 @@ try {
         ]);
 
         enviarEmailVerificacao($email, $token);
-        // Notificação de novo cadastro é disparada mais tarde, em
-        // CanalAquisicao::registrarCanal - só ali o canal de aquisição
-        // já foi informado pelo usuário.
+        // Dispara aqui (cadastro em si), não só em
+        // CanalAquisicao::registrarCanal (última etapa do onboarding) -
+        // pedido explícito do usuário: quer ser avisado mesmo quando o
+        // usuário sai no meio do onboarding e nunca chega lá. O canal de
+        // aquisição ainda não é conhecido nesse momento, por isso vai null.
+        enviarEmailNotificacaoNovoCadastro($nome, $email);
 
         echo json_encode([
             "sucesso" => true,
